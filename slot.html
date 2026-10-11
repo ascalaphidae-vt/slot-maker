@@ -44,7 +44,6 @@
     h1 { font-size: clamp(24px, 3.5vw, 38px); line-height: 1.35; letter-spacing: .015em; margin: 0; font-weight: 800; }
     .byline { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
     .byline a { color: var(--muted); text-decoration: none; }
-    .live-tag { white-space: nowrap; padding: 8px 13px; border-radius: 30px; background: #20251b; color: var(--lime); font-size: 11px; letter-spacing: .05em; }
     .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 7px; vertical-align: 1px; }
     .studio { overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
     .studio-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 17px 22px; }
@@ -103,8 +102,11 @@
     .status.ready { color: var(--lime); }
     .options-row { display: flex; align-items: center; gap: 12px; margin-top: 17px; color: var(--muted); font-size: 11px; }
     .options-row label { color: #c2c6cf; }
-    .options-row input { width: 130px; accent-color: var(--lime); cursor: pointer; }
+    .options-row input[type="range"] { width: 130px; accent-color: var(--lime); cursor: pointer; }
     .options-row output { color: var(--lime); min-width: 35px; font-weight: 700; }
+    .repeat-option { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 12px; line-height: 1.7; color: #c2c6cf; cursor: pointer; }
+    .repeat-option input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--lime); }
+    .repeat-help { margin: 5px 0 0 27px; font-size: 10px; line-height: 1.8; color: var(--muted); }
     .shortcut-hint { margin-left: auto; font-size: 10px; }
     .shortcut-hint kbd { font-family: inherit; color: #c1c5cf; border: 1px solid #393e49; border-radius: 4px; padding: 2px 5px; margin-right: 5px; }
     .results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
@@ -154,7 +156,6 @@
       .topbar { padding-bottom: 20px; }
       .brand { gap: 10px; }
       .brand-icon { width: 40px; height: 40px; }
-      .live-tag { padding: 7px 9px; font-size: 10px; }
       .studio-head { padding: 13px 15px; gap: 10px; }
       .capture-label strong { display: none; }
       .stage { padding: 24px 14px; gap: 10px; height: 310px; }
@@ -194,7 +195,6 @@
           <p class="byline">by <a href="https://x.com/Ascalaphidae" target="_blank" rel="noopener noreferrer">あすとらふぃーだ</a></p>
         </div>
       </div>
-      <span class="live-tag"><span class="dot"></span>配信用</span>
     </header>
 
     <section class="studio" aria-label="スロットの操作">
@@ -227,6 +227,8 @@
           <span>0〜上限の間でランダム</span>
           <span class="shortcut-hint"><kbd>Space</kbd>停止 <span style="margin-left:9px"><kbd>Enter</kbd>開始</span></span>
         </div>
+        <label class="repeat-option" for="avoid-repeat"><input id="avoid-repeat" type="checkbox">前回の結果を次の回だけ除外する</label>
+        <p class="repeat-help">各リールの前回の結果と同じ文字を一時的に除外します。候補がなくなる場合は、文字を追加するかOFFにしてください。</p>
         <div id="results" class="results" data-count="3" aria-label="今回の結果"></div>
         <p id="notice" class="notice" role="alert" hidden></p>
       </div>
@@ -256,11 +258,7 @@
 
     const STORAGE_KEY = "ascalaphidae-slot-maker-v1";
     const ROW_HEIGHT = 80;
-    const DEFAULT_ITEMS = [
-      ["ねこ", "魔法使い", "宇宙人", "勇者", "初見さん", "配信者"],
-      ["こっそり", "全力で", "寝起きで", "ドヤ顔で", "なぜか", "真顔で"],
-      ["世界を救う", "プリンを食べる", "寝落ちする", "ゲームを始める", "バグを見つける", "ラスボスになる"],
-    ];
+    const DEFAULT_ITEMS = Array.from({ length: 3 }, () => Array.from({ length: 7 }, (_, index) => String(index + 1)));
     const $ = (selector) => document.querySelector(selector);
     const stage = $("#stage");
     const editorsElement = $("#editors");
@@ -268,12 +266,13 @@
     const startButton = $("#start");
     const stopButton = $("#stop");
     const slipInput = $("#slip");
+    const avoidRepeatInput = $("#avoid-repeat");
     const countButtons = [...document.querySelectorAll(".segmented button")];
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const modulo = (value, length) => ((value % length) + length) % length;
 
     function loadConfig() {
-      const defaults = { version: 1, count: 3, maxSlip: 6, items: DEFAULT_ITEMS.map((items) => [...items]) };
+      const defaults = { version: 1, count: 3, maxSlip: 6, avoidRepeat: false, items: DEFAULT_ITEMS.map((items) => [...items]) };
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         if (!saved || saved.version !== 1 || !Array.isArray(saved.items) || saved.items.length !== 3) return defaults;
@@ -282,6 +281,7 @@
           version: 1,
           count: Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3,
           maxSlip: Number.isInteger(saved.maxSlip) ? clamp(saved.maxSlip, 0, 12) : 6,
+          avoidRepeat: saved.avoidRepeat === true,
           items: saved.items.map((items) => items.map((item) => item.trim()).filter(Boolean)),
         };
       } catch (_) {
@@ -356,7 +356,7 @@
         index, element, track, labels,
         viewport: element.querySelector(".window"),
         order: [...config.items[index]], position: 0, phase: "idle",
-        result: null, slip: null, lastBase: null, lastWidth: 0, fontCache: new Map(),
+        result: null, lastResult: null, slip: null, lastBase: null, lastWidth: 0, fontCache: new Map(),
       };
     }
 
@@ -365,6 +365,13 @@
     const resultViews = [];
     const activeReels = () => reels.slice(0, config.count);
     const isBusy = () => activeReels().some((reel) => reel.phase === "spinning" || reel.phase === "settling");
+
+    function eligibleItems(reel) {
+      const items = config.items[reel.index];
+      return config.avoidRepeat && reel.lastResult !== null
+        ? items.filter((item) => item !== reel.lastResult)
+        : items;
+    }
 
     function fitText(label, text, reel) {
       label.textContent = text;
@@ -429,8 +436,9 @@
     function updateControls() {
       const busy = isBusy();
       const missing = activeReels().filter((reel) => config.items[reel.index].length === 0);
+      const exhausted = activeReels().filter((reel) => config.items[reel.index].length > 0 && eligibleItems(reel).length === 0);
       const next = activeReels().find((reel) => reel.phase === "spinning");
-      startButton.disabled = busy || missing.length > 0;
+      startButton.disabled = busy || missing.length > 0 || exhausted.length > 0;
       stopButton.disabled = !next;
       $("#stop-label").textContent = next ? `ストップ · リール ${next.index + 1}` : (busy ? "停止中…" : "ストップ");
       countButtons.forEach((button) => {
@@ -438,14 +446,16 @@
         button.setAttribute("aria-pressed", String(Number(button.dataset.count) === config.count));
       });
       slipInput.disabled = busy;
+      avoidRepeatInput.disabled = busy;
       editorViews.forEach((view) => {
         view.input.disabled = busy;
         view.submit.disabled = busy;
         view.list.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
       });
       const status = $("#status");
-      status.classList.toggle("ready", !busy && missing.length === 0);
+      status.classList.toggle("ready", !busy && missing.length === 0 && exhausted.length === 0);
       if (missing.length) status.textContent = `リール ${missing.map((reel) => reel.index + 1).join("・")} にことばを登録してください`;
+      else if (!busy && exhausted.length) status.textContent = `リール ${exhausted.map((reel) => reel.index + 1).join("・")} に次の候補がありません。文字を追加するか除外モードをOFFにしてください`;
       else if (next) status.textContent = `回転中 · 左から順に停止します`;
       else if (busy) status.textContent = "滑りが終わるまでお待ちください";
       else status.textContent = activeReels().every((reel) => reel.result !== null) ? "すべて停止しました" : "スタートできます";
@@ -576,6 +586,7 @@
           reel.position = reel.stopTo;
           reel.phase = "stopped";
           reel.result = reel.order[modulo(reel.stopTo, reel.order.length)];
+          reel.lastResult = reel.result;
           reel.element.dataset.phase = "stopped";
           reel.element.setAttribute("aria-label", `リール${reel.index + 1}の結果：${reel.result}`);
           changed = true;
@@ -591,11 +602,11 @@
 
     function start() {
       if (isBusy()) return;
-      if (activeReels().some((reel) => config.items[reel.index].length === 0)) return;
+      if (activeReels().some((reel) => eligibleItems(reel).length === 0)) return;
       const now = performance.now();
       const random = timeRandom(`start-${++roundCounter}`);
       activeReels().forEach((reel) => {
-        reel.order = shuffled(config.items[reel.index], random);
+        reel.order = shuffled(eligibleItems(reel), random);
         reel.position = Math.floor(random() * reel.order.length);
         reel.startPosition = reel.position;
         reel.startedAt = now;
@@ -645,6 +656,13 @@
         persist();
         renderLayout();
       });
+    });
+    avoidRepeatInput.checked = config.avoidRepeat;
+    avoidRepeatInput.addEventListener("change", () => {
+      if (isBusy()) return;
+      config.avoidRepeat = avoidRepeatInput.checked;
+      persist();
+      updateControls();
     });
     slipInput.value = String(config.maxSlip);
     $("#slip-value").textContent = `${config.maxSlip} コマ`;
