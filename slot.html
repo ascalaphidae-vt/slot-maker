@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>スロットメーカー</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d0f12;
+      --panel: #171a20;
+      --border: #2c3039;
+      --text: #eeeef0;
+      --muted: #989da9;
+      --pink: #d5a3b6;
+      --blue: #a3cfde;
+      --lime: #c8d99a;
+      --row-height: 80px;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, textarea, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .38; }
+    button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 4px;
+    }
+    button { transition: background .15s, border-color .15s, opacity .15s; }
+    button:not(:disabled):hover { filter: brightness(1.09); }
+    [hidden] { display: none !important; }
+    .shell { max-width: 1160px; margin: 0 auto; padding-bottom: 18px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 10px 0 28px; }
+    .brand { display: flex; align-items: center; gap: 16px; }
+    .brand-icon { width: 54px; height: 54px; color: var(--pink); flex: 0 0 auto; }
+    .eyebrow { margin: 0 0 4px; color: var(--pink); font-size: 10px; font-weight: 700; letter-spacing: .22em; }
+    h1 { font-size: clamp(24px, 3.5vw, 38px); line-height: 1.35; letter-spacing: .015em; margin: 0; font-weight: 800; }
+    .byline { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+    .byline a { color: var(--muted); text-decoration: none; }
+    .live-tag { white-space: nowrap; padding: 8px 13px; border-radius: 30px; background: #20251b; color: var(--lime); font-size: 11px; letter-spacing: .05em; }
+    .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 7px; vertical-align: 1px; }
+    .studio { overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+    .studio-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 17px 22px; }
+    .count-control { display: flex; align-items: center; gap: 13px; }
+    .small-label { color: #c6c9d0; font-size: 12px; font-weight: 600; }
+    .segmented { display: flex; padding: 3px; border: 1px solid #313540; border-radius: 9px; background: #101217; gap: 3px; }
+    .segmented button { width: 38px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; }
+    .segmented button[aria-pressed="true"] { background: var(--pink); color: #28212a; font-weight: 800; }
+    .capture-label { color: var(--muted); font-size: 11px; }
+    .capture-label strong { color: #d5d8df; font-weight: 500; margin-right: 12px; }
+    .capture-label code { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: .04em; }
+    /* 演出用エリア。背景に模様・影・文字・操作UIを重ねない。 */
+    .stage {
+      height: 330px;
+      width: 100%;
+      padding: 34px;
+      background: #00ff00;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      overflow: hidden;
+    }
+    .reel {
+      --accent: #c992aa;
+      position: relative;
+      height: 262px;
+      flex: 0 1 320px;
+      min-width: 0;
+      border: 1px solid #4b4f58;
+      border-radius: 17px;
+      padding: 10px;
+      background: #252831;
+      box-shadow: inset 0 1px 0 #626670, inset 0 -2px 0 #15171c;
+    }
+    .stage[data-count="1"] .reel { flex-basis: 380px; }
+    .stage[data-count="2"] .reel { flex-basis: 350px; }
+    .reel[data-index="1"] { --accent: #85b7ca; }
+    .reel[data-index="2"] { --accent: #b4a9ce; }
+    .window { height: 240px; border-radius: 9px; overflow: hidden; position: relative; background: #f5f2f1; color: #292831; }
+    .track { position: absolute; top: 0; left: 0; width: 100%; will-change: transform; }
+    .cell { height: var(--row-height); padding: 9px 16px; display: flex; align-items: center; justify-content: center; }
+    .reel-text { width: 100%; font-size: 34px; line-height: 1.22; font-weight: 800; text-align: center; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .window::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 3; background: linear-gradient(180deg, rgba(44,45,53,.27), rgba(44,45,53,.06) 28%, transparent 35%, transparent 65%, rgba(44,45,53,.06) 72%, rgba(44,45,53,.27)); }
+    .payline { position: absolute; left: 0; right: 0; top: 80px; height: 80px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; z-index: 2; }
+    .payline::before, .payline::after { content: ""; position: absolute; top: 31px; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+    .payline::before { left: 3px; border-left: 6px solid var(--accent); }
+    .payline::after { right: 3px; border-right: 6px solid var(--accent); }
+    .player { padding: 20px 22px 18px; }
+    .action-row { display: flex; align-items: center; gap: 12px; }
+    .action { min-height: 48px; border: 0; border-radius: 9px; padding: 0 23px; font-size: 14px; font-weight: 800; white-space: nowrap; }
+    .start { background: var(--pink); color: #28202a; }
+    .stop { background: var(--blue); color: #1e303a; }
+    .action-symbol { margin-right: 10px; font-size: 13px; }
+    .status { color: #aeb3bf; margin-left: auto; font-size: 12px; line-height: 1.6; }
+    .status.ready { color: var(--lime); }
+    .options-row { display: flex; align-items: center; gap: 12px; margin-top: 17px; color: var(--muted); font-size: 11px; }
+    .options-row label { color: #c2c6cf; }
+    .options-row input { width: 130px; accent-color: var(--lime); cursor: pointer; }
+    .options-row output { color: var(--lime); min-width: 35px; font-weight: 700; }
+    .shortcut-hint { margin-left: auto; font-size: 10px; }
+    .shortcut-hint kbd { font-family: inherit; color: #c1c5cf; border: 1px solid #393e49; border-radius: 4px; padding: 2px 5px; margin-right: 5px; }
+    .results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .results[data-count="1"] { grid-template-columns: 1fr; }
+    .results[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .result { background: #13161b; border: 1px solid #282d36; border-radius: 9px; padding: 12px 15px; min-width: 0; }
+    .result-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 9px; letter-spacing: .1em; margin-bottom: 7px; }
+    .result-slip { color: #929aa9; letter-spacing: 0; }
+    .result-value { margin: 0; color: #e4e5e9; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+    .result-value.pending { color: #747c8b; }
+    .notice { color: var(--pink); font-size: 12px; min-height: 0; margin: 12px 0 0; line-height: 1.7; }
+    .editor-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; margin: 30px 0 15px; }
+    h2 { font-size: 18px; letter-spacing: .03em; margin: 0 0 7px; font-weight: 700; }
+    .section-description { color: var(--muted); font-size: 11px; margin: 0; line-height: 1.8; }
+    .save-note { color: #929aa7; font-size: 10px; margin: 0 0 4px; white-space: nowrap; }
+    .save-note .dot { color: var(--lime); }
+    .editors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .editors[data-count="1"] { grid-template-columns: 1fr; }
+    .editors[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .editor { --editor-accent: var(--pink); border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: var(--panel); min-width: 0; }
+    .editor[data-index="1"] { --editor-accent: var(--blue); }
+    .editor[data-index="2"] { --editor-accent: var(--lime); }
+    .editor-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .editor-title { display: flex; align-items: center; gap: 9px; }
+    .number { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: var(--editor-accent); color: #22262b; font-size: 11px; font-weight: 800; }
+    h3 { font-size: 13px; margin: 0; font-weight: 700; }
+    .item-count { color: var(--muted); border: 1px solid #363b44; border-radius: 20px; padding: 3px 9px; font-size: 10px; }
+    .input-label { display: block; color: #b9bec9; font-size: 11px; margin-bottom: 8px; }
+    textarea { display: block; resize: vertical; width: 100%; min-height: 86px; max-height: 300px; color: var(--text); background: #101318; border: 1px solid #353a45; border-radius: 7px; padding: 11px 12px; font-size: 12px; line-height: 1.7; }
+    textarea::placeholder { color: #696f7d; }
+    textarea:focus { border-color: var(--editor-accent); outline: none; }
+    .register { display: block; width: 100%; min-height: 36px; margin-top: 10px; border: 1px solid #444752; border-radius: 7px; color: var(--editor-accent); background: #22262e; font-size: 11px; font-weight: 700; }
+    .list-caption { display: flex; align-items: center; justify-content: space-between; color: #929aa7; font-size: 10px; padding: 17px 0 9px; }
+    .word-list { margin: 0; padding: 0; list-style: none; max-height: 223px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #464c58 #171a20; }
+    .word-list li { display: flex; align-items: center; gap: 10px; min-height: 35px; border-top: 1px solid #292e37; padding: 6px 1px; }
+    .list-number { color: #606978; font-size: 9px; min-width: 17px; font-variant-numeric: tabular-nums; }
+    .list-word { color: #d1d4dd; font-size: 11px; line-height: 1.6; flex: 1; overflow-wrap: anywhere; min-width: 0; white-space: pre-wrap; }
+    .delete { background: transparent; color: #828a99; border: 0; border-radius: 5px; width: 27px; height: 27px; flex: 0 0 auto; font-size: 17px; }
+    .delete:not(:disabled):hover { color: var(--pink); background: #33252d; }
+    .empty-list { color: #818997; font-size: 11px; line-height: 1.7; padding: 12px 0; }
+    .editor-feedback { color: var(--editor-accent); font-size: 10px; line-height: 1.6; min-height: 16px; margin: 8px 0 0; }
+    .footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 20px; color: #77818f; font-size: 10px; }
+    details { font-size: 11px; color: #939ba9; }
+    summary { cursor: pointer; color: #a7afbd; }
+    details p { max-width: 780px; font-size: 11px; line-height: 1.9; margin: 10px 0 0; }
+    @media (max-width: 760px) {
+      .topbar { padding-bottom: 20px; }
+      .brand { gap: 10px; }
+      .brand-icon { width: 40px; height: 40px; }
+      .live-tag { padding: 7px 9px; font-size: 10px; }
+      .studio-head { padding: 13px 15px; gap: 10px; }
+      .capture-label strong { display: none; }
+      .stage { padding: 24px 14px; gap: 10px; height: 310px; }
+      .reel { padding: 10px 6px; border-radius: 12px; }
+      .cell { padding-left: 9px; padding-right: 9px; }
+      .player { padding: 16px 15px; }
+      .action-row { flex-wrap: wrap; gap: 10px; }
+      .action { padding: 0 16px; flex: 1; font-size: 12px; }
+      .status { width: 100%; margin-left: 0; }
+      .options-row { flex-wrap: wrap; gap: 10px; }
+      .shortcut-hint { display: none; }
+      .editor-heading { align-items: flex-start; flex-direction: column; gap: 7px; }
+      .editors, .editors[data-count="2"], .editors[data-count="1"] { grid-template-columns: 1fr; }
+      .results { gap: 7px; }
+      .result { padding: 10px 9px; }
+      .result-head { flex-wrap: wrap; gap: 4px; }
+      .result-value { font-size: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 54 54" fill="none" aria-hidden="true">
+          <rect x="2" y="8" width="45" height="39" rx="10" stroke="currentColor" stroke-width="2"/>
+          <rect x="9" y="16" width="8" height="21" rx="3" fill="currentColor" opacity=".9"/>
+          <rect x="21" y="16" width="8" height="21" rx="3" fill="currentColor" opacity=".6"/>
+          <rect x="33" y="16" width="8" height="21" rx="3" fill="currentColor" opacity=".35"/>
+          <path d="M47 29h5V8" stroke="currentColor" stroke-width="2"/>
+          <circle cx="51" cy="5" r="3" fill="currentColor"/>
+        </svg>
+        <div>
+          <p class="eyebrow">YOUR WORDS, YOUR SLOT.</p>
+          <h1>スロットメーカー</h1>
+          <p class="byline">by <a href="https://x.com/Ascalaphidae" target="_blank" rel="noopener noreferrer">あすとらふぃーだ</a></p>
+        </div>
+      </div>
+      <span class="live-tag"><span class="dot"></span>配信用</span>
+    </header>
+
+    <section class="studio" aria-label="スロットの操作">
+      <div class="studio-head">
+        <div class="count-control">
+          <span class="small-label">リール数</span>
+          <div class="segmented" role="group" aria-label="使用するリール数">
+            <button type="button" data-count="1" aria-pressed="false" aria-label="リール数を1にする">1</button>
+            <button type="button" data-count="2" aria-pressed="false" aria-label="リール数を2にする">2</button>
+            <button type="button" data-count="3" aria-pressed="true" aria-label="リール数を3にする">3</button>
+          </div>
+        </div>
+        <span class="capture-label"><strong>演出エリア</strong><code>CHROMA / #00FF00</code></span>
+      </div>
+
+      <div id="stage" class="stage" data-count="3" aria-label="緑背景の演出用エリア">
+        <!-- この中にはリールだけを置く。追加のUIは必ず外側へ。 -->
+      </div>
+
+      <div class="player">
+        <div class="action-row">
+          <button type="button" id="start" class="action start"><span class="action-symbol" aria-hidden="true">▶</span>スロットスタート</button>
+          <button type="button" id="stop" class="action stop" disabled><span class="action-symbol" aria-hidden="true">■</span><span id="stop-label">ストップ</span></button>
+          <span id="status" class="status ready" role="status">スタートできます</span>
+        </div>
+        <div class="options-row">
+          <label for="slip">滑りの上限</label>
+          <input id="slip" type="range" min="0" max="12" step="1" value="6">
+          <output id="slip-value" for="slip">6 コマ</output>
+          <span>0〜上限の間でランダム</span>
+          <span class="shortcut-hint"><kbd>Space</kbd>停止 <span style="margin-left:9px"><kbd>Enter</kbd>開始</span></span>
+        </div>
+        <div id="results" class="results" data-count="3" aria-label="今回の結果"></div>
+        <p id="notice" class="notice" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <div class="editor-heading">
+      <div>
+        <h2>リールのことば</h2>
+        <p class="section-description">半角コンマ「,」または全角句読点「、」「。」で区切って、まとめて登録。</p>
+      </div>
+      <p id="save-note" class="save-note"><span class="dot"></span>このブラウザーに自動保存</p>
+    </div>
+    <section id="editors" class="editors" data-count="3" aria-label="ことばの登録と削除"></section>
+
+    <footer class="footer">
+      <details>
+        <summary>配信での表示・操作について</summary>
+        <p>配信ソフトでは緑の長方形だけを切り抜き、クロマキーの色を #00FF00 にしてください。中央の枠で囲まれたことばが結果です。上下には、その回転で並び替えた順番の前後のことばが表示されます。</p>
+        <p>ストップを押すたびに左から1本ずつ停止します。滑っている間に続けて押すと、次のリールの停止も受け付けます。回転中はリール数と登録内容を変更できません。同じことばを複数登録すると、その個数分だけ抽選に含まれます。登録内容はほかの利用者とは共有されません。</p>
+      </details>
+      <span>SLOT MAKER / あすとらふぃーだ</span>
+    </footer>
+  </main>
+  <script>
+  (() => {
+    "use strict";
+
+    const STORAGE_KEY = "ascalaphidae-slot-maker-v1";
+    const ROW_HEIGHT = 80;
+    const DEFAULT_ITEMS = [
+      ["ねこ", "魔法使い", "宇宙人", "勇者", "初見さん", "配信者"],
+      ["こっそり", "全力で", "寝起きで", "ドヤ顔で", "なぜか", "真顔で"],
+      ["世界を救う", "プリンを食べる", "寝落ちする", "ゲームを始める", "バグを見つける", "ラスボスになる"],
+    ];
+    const $ = (selector) => document.querySelector(selector);
+    const stage = $("#stage");
+    const editorsElement = $("#editors");
+    const resultsElement = $("#results");
+    const startButton = $("#start");
+    const stopButton = $("#stop");
+    const slipInput = $("#slip");
+    const countButtons = [...document.querySelectorAll(".segmented button")];
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    const modulo = (value, length) => ((value % length) + length) % length;
+
+    function loadConfig() {
+      const defaults = { version: 1, count: 3, maxSlip: 6, items: DEFAULT_ITEMS.map((items) => [...items]) };
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (!saved || saved.version !== 1 || !Array.isArray(saved.items) || saved.items.length !== 3) return defaults;
+        if (!saved.items.every((items) => Array.isArray(items) && items.every((item) => typeof item === "string"))) return defaults;
+        return {
+          version: 1,
+          count: Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3,
+          maxSlip: Number.isInteger(saved.maxSlip) ? clamp(saved.maxSlip, 0, 12) : 6,
+          items: saved.items.map((items) => items.map((item) => item.trim()).filter(Boolean)),
+        };
+      } catch (_) {
+        return defaults;
+      }
+    }
+
+    const config = loadConfig();
+    let animationId = null;
+    let actionCounter = 0;
+    let roundCounter = 0;
+
+    function persist() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      } catch (_) {
+        $("#save-note").textContent = "自動保存できません。このタブ内では使用できます。";
+      }
+    }
+
+    function parseEntries(text) {
+      // 半角コンマ・全角句読点。全角コンマと改行も区切りとして受け付ける。
+      return text.split(/[,，、。\r\n]+/u).map((item) => item.trim()).filter(Boolean);
+    }
+
+    function timeRandom(context) {
+      // 秒までの現在時刻を種にする。同じ秒の連続操作はカウンタで区別する。
+      const seedText = `${Math.floor(Date.now() / 1000)}:${++actionCounter}:${context}`;
+      let seed = 2166136261;
+      for (let index = 0; index < seedText.length; index += 1) {
+        seed = Math.imul(seed ^ seedText.charCodeAt(index), 16777619) >>> 0;
+      }
+      // Mulberry32。各スタート・各ストップで新しい時刻の種を作る。
+      return () => {
+        seed = (seed + 0x6D2B79F5) >>> 0;
+        let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function shuffled(items, random) {
+      const result = [...items];
+      for (let index = result.length - 1; index > 0; index -= 1) {
+        const other = Math.floor(random() * (index + 1));
+        [result[index], result[other]] = [result[other], result[index]];
+      }
+      return result;
+    }
+
+    function createReel(index) {
+      const element = document.createElement("div");
+      element.className = "reel";
+      element.dataset.index = String(index);
+      element.dataset.phase = "idle";
+      element.setAttribute("role", "img");
+      element.setAttribute("aria-label", `リール${index + 1}`);
+      // このHTMLは固定のテンプレート。登録されたことばはtextContentで設定する。
+      element.innerHTML = '<div class="window"><div class="track"></div><div class="payline"></div></div>';
+      const track = element.querySelector(".track");
+      const labels = [];
+      for (let row = 0; row < 5; row += 1) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        const label = document.createElement("div");
+        label.className = "reel-text";
+        cell.appendChild(label);
+        track.appendChild(cell);
+        labels.push(label);
+      }
+      return {
+        index, element, track, labels,
+        viewport: element.querySelector(".window"),
+        order: [...config.items[index]], position: 0, phase: "idle",
+        result: null, slip: null, lastBase: null, lastWidth: 0, fontCache: new Map(),
+      };
+    }
+
+    const reels = [0, 1, 2].map(createReel);
+    const editorViews = [];
+    const resultViews = [];
+    const activeReels = () => reels.slice(0, config.count);
+    const isBusy = () => activeReels().some((reel) => reel.phase === "spinning" || reel.phase === "settling");
+
+    function fitText(label, text, reel) {
+      label.textContent = text;
+      if (reel.fontCache.has(text)) {
+        label.style.fontSize = `${reel.fontCache.get(text)}px`;
+        return;
+      }
+      // 枠の実寸を使い、折り返し後の高さと幅の両方を確認する。
+      const cell = label.parentElement;
+      const style = getComputedStyle(cell);
+      const availableHeight = cell.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const fits = (size) => {
+        label.style.fontSize = `${size}px`;
+        return label.scrollHeight <= availableHeight + .25 && label.scrollWidth <= label.clientWidth;
+      };
+      let size = 38;
+      if (!fits(size)) {
+        let low = .5;
+        let high = size;
+        for (let step = 0; step < 10; step += 1) {
+          const middle = (low + high) / 2;
+          if (fits(middle)) low = middle;
+          else high = middle;
+        }
+        size = Math.floor(low * 100) / 100;
+      }
+      label.style.fontSize = `${size}px`;
+      reel.fontCache.set(text, size);
+    }
+
+    function renderReel(reel, force = false) {
+      if (!reel.element.isConnected || reel.viewport.clientWidth === 0) return;
+      const width = reel.viewport.clientWidth;
+      if (width !== reel.lastWidth) {
+        reel.fontCache.clear();
+        reel.lastWidth = width;
+        force = true;
+      }
+      const base = Math.floor(reel.position);
+      const fraction = reel.position - base;
+      // 登録件数にかかわらず、見える周辺5セルだけを描画する。
+      if (force || base !== reel.lastBase) {
+        reel.labels.forEach((label, row) => {
+          const text = reel.order.length ? reel.order[modulo(base + row - 2, reel.order.length)] : "—";
+          fitText(label, text, reel);
+        });
+        reel.lastBase = base;
+      }
+      reel.track.style.transform = `translate3d(0, ${-(1 + fraction) * ROW_HEIGHT}px, 0)`;
+    }
+
+    function renderResults() {
+      activeReels().forEach((reel) => {
+        const view = resultViews[reel.index];
+        const pending = reel.phase === "spinning" || reel.phase === "settling";
+        view.value.classList.toggle("pending", pending || reel.result === null);
+        view.value.textContent = pending ? (reel.phase === "settling" ? "停止中…" : "回転中…") : (reel.result ?? "—");
+        view.slip.textContent = reel.result !== null ? `滑り ${reel.slip} コマ` : "";
+      });
+    }
+
+    function updateControls() {
+      const busy = isBusy();
+      const missing = activeReels().filter((reel) => config.items[reel.index].length === 0);
+      const next = activeReels().find((reel) => reel.phase === "spinning");
+      startButton.disabled = busy || missing.length > 0;
+      stopButton.disabled = !next;
+      $("#stop-label").textContent = next ? `ストップ · リール ${next.index + 1}` : (busy ? "停止中…" : "ストップ");
+      countButtons.forEach((button) => {
+        button.disabled = busy;
+        button.setAttribute("aria-pressed", String(Number(button.dataset.count) === config.count));
+      });
+      slipInput.disabled = busy;
+      editorViews.forEach((view) => {
+        view.input.disabled = busy;
+        view.submit.disabled = busy;
+        view.list.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
+      });
+      const status = $("#status");
+      status.classList.toggle("ready", !busy && missing.length === 0);
+      if (missing.length) status.textContent = `リール ${missing.map((reel) => reel.index + 1).join("・")} にことばを登録してください`;
+      else if (next) status.textContent = `回転中 · 左から順に停止します`;
+      else if (busy) status.textContent = "滑りが終わるまでお待ちください";
+      else status.textContent = activeReels().every((reel) => reel.result !== null) ? "すべて停止しました" : "スタートできます";
+    }
+
+    function resetReel(index) {
+      const reel = reels[index];
+      reel.order = [...config.items[index]];
+      reel.position = 0;
+      reel.phase = "idle";
+      reel.result = null;
+      reel.slip = null;
+      reel.lastBase = null;
+      reel.fontCache.clear();
+      reel.element.dataset.phase = "idle";
+      renderReel(reel, true);
+      renderResults();
+      updateControls();
+    }
+
+    function renderWordList(index) {
+      const view = editorViews[index];
+      const items = config.items[index];
+      view.count.textContent = `${items.length} 件`;
+      view.list.replaceChildren();
+      if (items.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "empty-list";
+        empty.textContent = "まだ登録されていません。ことばを送信してください。";
+        view.list.appendChild(empty);
+        return;
+      }
+      items.forEach((text, entryIndex) => {
+        const item = document.createElement("li");
+        const number = document.createElement("span");
+        number.className = "list-number";
+        number.textContent = String(entryIndex + 1).padStart(2, "0");
+        const word = document.createElement("span");
+        word.className = "list-word";
+        word.textContent = text;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "delete";
+        button.textContent = "×";
+        button.title = "削除";
+        button.setAttribute("aria-label", `リール${index + 1}の${entryIndex + 1}番目のことばを削除`);
+        button.addEventListener("click", () => {
+          if (isBusy()) return;
+          config.items[index].splice(entryIndex, 1);
+          persist();
+          renderWordList(index);
+          resetReel(index);
+          view.feedback.textContent = "1件削除しました";
+        });
+        item.append(number, word, button);
+        view.list.appendChild(item);
+      });
+    }
+
+    function createEditor(index) {
+      const editor = document.createElement("article");
+      editor.className = "editor";
+      editor.dataset.index = String(index);
+      editor.innerHTML = `
+        <div class="editor-top"><div class="editor-title"><span class="number">${index + 1}</span><h3>リール ${index + 1}</h3></div><span class="item-count"></span></div>
+        <form><label class="input-label" for="words-${index}">追加することば</label><textarea id="words-${index}" placeholder="例：りんご, みかん、ぶどう。メロン"></textarea><button type="submit" class="register">＋ 送信して登録</button></form>
+        <p class="editor-feedback" aria-live="polite"></p>
+        <div class="list-caption"><span>登録済みのことば</span><span>× で削除</span></div><ol class="word-list" aria-label="リール${index + 1}の登録済みのことば"></ol>`;
+      const view = {
+        element: editor, input: editor.querySelector("textarea"), submit: editor.querySelector(".register"),
+        list: editor.querySelector(".word-list"), count: editor.querySelector(".item-count"), feedback: editor.querySelector(".editor-feedback"),
+      };
+      editorViews.push(view);
+      editor.querySelector("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (isBusy()) return;
+        const entries = parseEntries(view.input.value);
+        if (entries.length === 0) {
+          view.feedback.textContent = "ことばを入力してください";
+          return;
+        }
+        config.items[index] = config.items[index].concat(entries);
+        persist();
+        view.input.value = "";
+        view.feedback.textContent = `${entries.length}件登録しました`;
+        renderWordList(index);
+        resetReel(index);
+      });
+      renderWordList(index);
+    }
+
+    function createResult(index) {
+      const result = document.createElement("article");
+      result.className = "result";
+      result.dataset.index = String(index);
+      result.innerHTML = `<div class="result-head"><span>REEL ${String(index + 1).padStart(2, "0")}</span><span class="result-slip"></span></div><p class="result-value pending">—</p>`;
+      resultViews.push({ element: result, value: result.querySelector(".result-value"), slip: result.querySelector(".result-slip") });
+    }
+
+    function renderLayout() {
+      stage.dataset.count = String(config.count);
+      editorsElement.dataset.count = String(config.count);
+      resultsElement.dataset.count = String(config.count);
+      stage.replaceChildren(...activeReels().map((reel) => reel.element));
+      editorsElement.replaceChildren(...editorViews.slice(0, config.count).map((view) => view.element));
+      resultsElement.replaceChildren(...resultViews.slice(0, config.count).map((view) => view.element));
+      activeReels().forEach((reel) => renderReel(reel, true));
+      renderResults();
+      updateControls();
+    }
+
+    function samplePosition(reel, now) {
+      if (reel.phase === "spinning") return reel.startPosition + (now - reel.startedAt) * reel.speed / 1000;
+      if (reel.phase === "settling") {
+        const progress = clamp((now - reel.stoppedAt) / reel.duration, 0, 1);
+        // 等減速。位置は常に前進し、最後の速度はゼロになる。
+        return reel.stopFrom + (reel.stopTo - reel.stopFrom) * (2 * progress - progress * progress);
+      }
+      return reel.position;
+    }
+
+    function tick(now) {
+      animationId = null;
+      let changed = false;
+      activeReels().forEach((reel) => {
+        reel.position = samplePosition(reel, now);
+        if (reel.phase === "settling" && now >= reel.stoppedAt + reel.duration) {
+          reel.position = reel.stopTo;
+          reel.phase = "stopped";
+          reel.result = reel.order[modulo(reel.stopTo, reel.order.length)];
+          reel.element.dataset.phase = "stopped";
+          reel.element.setAttribute("aria-label", `リール${reel.index + 1}の結果：${reel.result}`);
+          changed = true;
+        }
+        renderReel(reel);
+      });
+      if (changed) {
+        renderResults();
+        updateControls();
+      }
+      if (isBusy()) animationId = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      if (isBusy()) return;
+      if (activeReels().some((reel) => config.items[reel.index].length === 0)) return;
+      const now = performance.now();
+      const random = timeRandom(`start-${++roundCounter}`);
+      activeReels().forEach((reel) => {
+        reel.order = shuffled(config.items[reel.index], random);
+        reel.position = Math.floor(random() * reel.order.length);
+        reel.startPosition = reel.position;
+        reel.startedAt = now;
+        reel.speed = 9.5 + random() * 2.5 + reel.index * .35;
+        reel.phase = "spinning";
+        reel.result = null;
+        reel.slip = null;
+        reel.lastBase = null;
+        reel.element.dataset.phase = "spinning";
+        reel.element.setAttribute("aria-label", `リール${reel.index + 1}は回転中`);
+        renderReel(reel, true);
+      });
+      renderResults();
+      updateControls();
+      if (animationId !== null) cancelAnimationFrame(animationId);
+      animationId = requestAnimationFrame(tick);
+    }
+
+    function stopNext() {
+      const reel = activeReels().find((candidate) => candidate.phase === "spinning");
+      if (!reel) return;
+      const now = performance.now();
+      // 直前の描画位置ではなく、クリックを受け付けた時刻の位置を使う。
+      reel.position = samplePosition(reel, now);
+      const random = timeRandom(`stop-${roundCounter}-${reel.index}`);
+      reel.slip = Math.floor(random() * (config.maxSlip + 1));
+      reel.stopFrom = reel.position;
+      // まず次の枠位置へ合わせ、そこから抽選したコマ数だけ滑る。
+      reel.stopTo = Math.ceil(reel.position) + reel.slip;
+      reel.stoppedAt = now;
+      reel.duration = Math.max(90, 2000 * (reel.stopTo - reel.stopFrom) / reel.speed);
+      reel.phase = "settling";
+      reel.element.dataset.phase = "settling";
+      reel.element.setAttribute("aria-label", `リール${reel.index + 1}を停止中`);
+      renderReel(reel);
+      renderResults();
+      updateControls();
+    }
+
+    [0, 1, 2].forEach((index) => { createEditor(index); createResult(index); });
+    startButton.addEventListener("click", start);
+    stopButton.addEventListener("click", stopNext);
+    countButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        if (isBusy()) return;
+        config.count = Number(button.dataset.count);
+        persist();
+        renderLayout();
+      });
+    });
+    slipInput.value = String(config.maxSlip);
+    $("#slip-value").textContent = `${config.maxSlip} コマ`;
+    slipInput.addEventListener("input", () => {
+      if (isBusy()) return;
+      config.maxSlip = Number(slipInput.value);
+      $("#slip-value").textContent = `${config.maxSlip} コマ`;
+      persist();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.repeat || event.isComposing) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, button, summary, a, [contenteditable]")) return;
+      if (event.key === " " && !stopButton.disabled) { event.preventDefault(); stopNext(); }
+      if (event.key === "Enter" && !startButton.disabled) { event.preventDefault(); start(); }
+    });
+    const observer = new ResizeObserver(() => activeReels().forEach((reel) => renderReel(reel)));
+    reels.forEach((reel) => observer.observe(reel.viewport));
+    document.fonts.ready.then(() => {
+      activeReels().forEach((reel) => { reel.fontCache.clear(); renderReel(reel, true); });
+    });
+    window.addEventListener("pagehide", () => {
+      if (animationId !== null) cancelAnimationFrame(animationId);
+      animationId = null;
+      observer.disconnect();
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted) return;
+      reels.forEach((reel) => observer.observe(reel.viewport));
+      if (isBusy() && animationId === null) animationId = requestAnimationFrame(tick);
+    });
+    persist();
+    renderLayout();
+  })();
+  </script>
+</body>
+</html>
