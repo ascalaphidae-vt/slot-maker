@@ -26,10 +26,10 @@
       font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    button, textarea, input { font: inherit; }
+    button, textarea, input, select { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: not-allowed; opacity: .38; }
-    button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
+    button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
       outline: 2px solid var(--blue);
       outline-offset: 4px;
     }
@@ -47,11 +47,13 @@
     .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 7px; vertical-align: 1px; }
     .studio { overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
     .studio-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 17px 22px; }
-    .count-control { display: flex; align-items: center; gap: 13px; }
+    .visibility-control { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
     .small-label { color: #c6c9d0; font-size: 12px; font-weight: 600; }
-    .segmented { display: flex; padding: 3px; border: 1px solid #313540; border-radius: 9px; background: #101217; gap: 3px; }
-    .segmented button { width: 38px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; }
-    .segmented button[aria-pressed="true"] { background: var(--pink); color: #28212a; font-weight: 800; }
+    .reel-toggles { display: flex; flex-wrap: wrap; gap: 7px; }
+    .reel-toggle { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 7px 10px; border: 1px solid #393d48; border-radius: 8px; background: #101217; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .reel-toggle:has(input:checked) { border-color: var(--pink); color: var(--text); background: #30252e; }
+    .reel-toggle:has(input:disabled) { cursor: not-allowed; opacity: .5; }
+    .reel-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--pink); }
     .capture-label { color: var(--muted); font-size: 11px; }
     .capture-label strong { color: #d5d8df; font-weight: 500; margin-right: 12px; }
     .capture-label code { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: .04em; }
@@ -106,6 +108,8 @@
     .options-row output { color: var(--lime); min-width: 35px; font-weight: 700; }
     .repeat-option { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 12px; line-height: 1.7; color: #c2c6cf; cursor: pointer; }
     .repeat-option input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--lime); }
+    .dispenser-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 8px 0 0 27px; font-size: 11px; color: #c2c6cf; }
+    .dispenser-settings select { max-width: 100%; min-height: 38px; padding: 6px 9px; border-radius: 7px; border: 1px solid #3d424e; background: #101318; color: var(--text); }
     .repeat-help { margin: 5px 0 0 27px; font-size: 10px; line-height: 1.8; color: var(--muted); }
     .shortcut-hint { margin-left: auto; font-size: 10px; }
     .shortcut-hint kbd { font-family: inherit; color: #c1c5cf; border: 1px solid #393e49; border-radius: 4px; padding: 2px 5px; margin-right: 5px; }
@@ -156,7 +160,7 @@
       .topbar { padding-bottom: 20px; }
       .brand { gap: 10px; }
       .brand-icon { width: 40px; height: 40px; }
-      .studio-head { padding: 13px 15px; gap: 10px; }
+      .studio-head { padding: 13px 15px; gap: 10px; flex-wrap: wrap; }
       .capture-label strong { display: none; }
       .stage { padding: 24px 14px; gap: 10px; height: 310px; }
       .reel { padding: 10px 6px; border-radius: 12px; }
@@ -199,12 +203,12 @@
 
     <section class="studio" aria-label="スロットの操作">
       <div class="studio-head">
-        <div class="count-control">
-          <span class="small-label">リール数</span>
-          <div class="segmented" role="group" aria-label="使用するリール数">
-            <button type="button" data-count="1" aria-pressed="false" aria-label="リール数を1にする">1</button>
-            <button type="button" data-count="2" aria-pressed="false" aria-label="リール数を2にする">2</button>
-            <button type="button" data-count="3" aria-pressed="true" aria-label="リール数を3にする">3</button>
+        <div class="visibility-control">
+          <span class="small-label">表示するリール</span>
+          <div class="reel-toggles" role="group" aria-label="表示するリールを個別に選択">
+            <label class="reel-toggle"><input type="checkbox" data-reel="0" checked>リール 1</label>
+            <label class="reel-toggle"><input type="checkbox" data-reel="1" checked>リール 2</label>
+            <label class="reel-toggle"><input type="checkbox" data-reel="2" checked>リール 3</label>
           </div>
         </div>
         <span class="capture-label"><strong>演出エリア</strong><code>CHROMA / #00FF00</code></span>
@@ -229,6 +233,15 @@
         </div>
         <label class="repeat-option" for="avoid-repeat"><input id="avoid-repeat" type="checkbox">前回の結果を次の回だけ除外する</label>
         <p class="repeat-help">各リールの前回の結果と同じ文字を一時的に除外します。候補がなくなる場合は、文字を追加するかOFFにしてください。</p>
+        <label class="repeat-option" for="dispenser"><input id="dispenser" type="checkbox">ディスペンサーモード</label>
+        <div class="dispenser-settings">
+          <label for="dispenser-removal">確定後の削除方法</label>
+          <select id="dispenser-removal">
+            <option value="one">同じ文字を1件だけ削除</option>
+            <option value="all">同じ文字をすべて削除</option>
+          </select>
+        </div>
+        <p class="repeat-help">停止が確定すると登録一覧から削除し、残りを自動保存します。前回結果の除外もONなら、残った同じ文字は次の回だけ出ません。空になったリールは追加登録するか非表示にしてください。</p>
         <div id="results" class="results" data-count="3" aria-label="今回の結果"></div>
         <p id="notice" class="notice" role="alert" hidden></p>
       </div>
@@ -247,7 +260,7 @@
       <details>
         <summary>配信での表示・操作について</summary>
         <p>配信ソフトでは緑の長方形だけを切り抜き、クロマキーの色を #00FF00 にしてください。中央の枠で囲まれたことばが結果です。上下には、その回転で並び替えた順番の前後のことばが表示されます。</p>
-        <p>ストップを押すたびに左から1本ずつ停止します。滑っている間に続けて押すと、次のリールの停止も受け付けます。回転中はリール数と登録内容を変更できません。同じことばを複数登録すると、その個数分だけ抽選に含まれます。登録内容はほかの利用者とは共有されません。</p>
+        <p>ストップを押すたびに左から1本ずつ停止します。滑っている間に続けて押すと、次のリールの停止も受け付けます。回転中は表示するリール・抽選設定・登録内容を変更できません。同じことばを複数登録すると、その個数分だけ抽選に含まれます。登録内容はほかの利用者とは共有されません。</p>
       </details>
       <span>SLOT MAKER / あすとらふぃーだ</span>
     </footer>
@@ -267,21 +280,28 @@
     const stopButton = $("#stop");
     const slipInput = $("#slip");
     const avoidRepeatInput = $("#avoid-repeat");
-    const countButtons = [...document.querySelectorAll(".segmented button")];
+    const visibilityInputs = [...document.querySelectorAll(".reel-toggles input")];
+    const dispenserInput = $("#dispenser");
+    const dispenserRemovalInput = $("#dispenser-removal");
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const modulo = (value, length) => ((value % length) + length) % length;
 
     function loadConfig() {
-      const defaults = { version: 1, count: 3, maxSlip: 6, avoidRepeat: false, items: DEFAULT_ITEMS.map((items) => [...items]) };
+      const defaults = { version: 1, visible: [true, true, true], maxSlip: 6, avoidRepeat: false, dispenser: false, dispenserRemoval: "one", items: DEFAULT_ITEMS.map((items) => [...items]) };
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         if (!saved || saved.version !== 1 || !Array.isArray(saved.items) || saved.items.length !== 3) return defaults;
         if (!saved.items.every((items) => Array.isArray(items) && items.every((item) => typeof item === "string"))) return defaults;
         return {
           version: 1,
-          count: Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3,
+          // 旧版の「先頭からN本」を、同じ表示状態の個別設定へ引き継ぐ。
+          visible: Array.isArray(saved.visible) && saved.visible.length === 3 && saved.visible.every((value) => typeof value === "boolean")
+            ? [...saved.visible]
+            : [0, 1, 2].map((index) => index < (Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3)),
           maxSlip: Number.isInteger(saved.maxSlip) ? clamp(saved.maxSlip, 0, 12) : 6,
           avoidRepeat: saved.avoidRepeat === true,
+          dispenser: saved.dispenser === true,
+          dispenserRemoval: saved.dispenserRemoval === "all" ? "all" : "one",
           items: saved.items.map((items) => items.map((item) => item.trim()).filter(Boolean)),
         };
       } catch (_) {
@@ -363,7 +383,7 @@
     const reels = [0, 1, 2].map(createReel);
     const editorViews = [];
     const resultViews = [];
-    const activeReels = () => reels.slice(0, config.count);
+    const activeReels = () => reels.filter((reel) => config.visible[reel.index]);
     const isBusy = () => activeReels().some((reel) => reel.phase === "spinning" || reel.phase === "settling");
 
     function eligibleItems(reel) {
@@ -438,13 +458,15 @@
       const missing = activeReels().filter((reel) => config.items[reel.index].length === 0);
       const exhausted = activeReels().filter((reel) => config.items[reel.index].length > 0 && eligibleItems(reel).length === 0);
       const next = activeReels().find((reel) => reel.phase === "spinning");
-      startButton.disabled = busy || missing.length > 0 || exhausted.length > 0;
+      startButton.disabled = busy || activeReels().length === 0 || missing.length > 0 || exhausted.length > 0;
       stopButton.disabled = !next;
       $("#stop-label").textContent = next ? `ストップ · リール ${next.index + 1}` : (busy ? "停止中…" : "ストップ");
-      countButtons.forEach((button) => {
-        button.disabled = busy;
-        button.setAttribute("aria-pressed", String(Number(button.dataset.count) === config.count));
+      visibilityInputs.forEach((input, index) => {
+        input.disabled = busy;
+        input.checked = config.visible[index];
       });
+      dispenserInput.disabled = busy;
+      dispenserRemovalInput.disabled = busy || !config.dispenser;
       slipInput.disabled = busy;
       avoidRepeatInput.disabled = busy;
       editorViews.forEach((view) => {
@@ -453,11 +475,12 @@
         view.list.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
       });
       const status = $("#status");
-      status.classList.toggle("ready", !busy && missing.length === 0 && exhausted.length === 0);
-      if (missing.length) status.textContent = `リール ${missing.map((reel) => reel.index + 1).join("・")} にことばを登録してください`;
-      else if (!busy && exhausted.length) status.textContent = `リール ${exhausted.map((reel) => reel.index + 1).join("・")} に次の候補がありません。文字を追加するか除外モードをOFFにしてください`;
-      else if (next) status.textContent = `回転中 · 左から順に停止します`;
+      status.classList.toggle("ready", !busy && activeReels().length > 0 && missing.length === 0 && exhausted.length === 0);
+      if (next) status.textContent = "回転中 · 表示中のリールを左から順に停止します";
       else if (busy) status.textContent = "滑りが終わるまでお待ちください";
+      else if (activeReels().length === 0) status.textContent = "表示するリールを1本以上選んでください";
+      else if (missing.length) status.textContent = `リール ${missing.map((reel) => reel.index + 1).join("・")} の候補が空です。文字を登録するか、そのリールを非表示にしてください`;
+      else if (exhausted.length) status.textContent = `リール ${exhausted.map((reel) => reel.index + 1).join("・")} に次の候補がありません。文字を追加するか除外モードをOFFにしてください`;
       else status.textContent = activeReels().every((reel) => reel.result !== null) ? "すべて停止しました" : "スタートできます";
     }
 
@@ -556,12 +579,13 @@
     }
 
     function renderLayout() {
-      stage.dataset.count = String(config.count);
-      editorsElement.dataset.count = String(config.count);
-      resultsElement.dataset.count = String(config.count);
+      const visibleReels = activeReels();
+      stage.dataset.count = String(visibleReels.length);
+      editorsElement.dataset.count = String(visibleReels.length);
+      resultsElement.dataset.count = String(visibleReels.length);
       stage.replaceChildren(...activeReels().map((reel) => reel.element));
-      editorsElement.replaceChildren(...editorViews.slice(0, config.count).map((view) => view.element));
-      resultsElement.replaceChildren(...resultViews.slice(0, config.count).map((view) => view.element));
+      editorsElement.replaceChildren(...visibleReels.map((reel) => editorViews[reel.index].element));
+      resultsElement.replaceChildren(...visibleReels.map((reel) => resultViews[reel.index].element));
       activeReels().forEach((reel) => renderReel(reel, true));
       renderResults();
       updateControls();
@@ -577,6 +601,21 @@
       return reel.position;
     }
 
+    function dispenseResult(reel) {
+      if (!config.dispenser) return;
+      const items = config.items[reel.index];
+      const before = items.length;
+      if (config.dispenserRemoval === "all") {
+        config.items[reel.index] = items.filter((item) => item !== reel.result);
+      } else {
+        const selected = items.indexOf(reel.result);
+        if (selected !== -1) items.splice(selected, 1);
+      }
+      // 今回の表示順は保持し、確定結果とその前後を画面に残す。
+      renderWordList(reel.index);
+      editorViews[reel.index].feedback.textContent = `ディスペンサー：${before - config.items[reel.index].length}件削除・残り${config.items[reel.index].length}件`;
+    }
+
     function tick(now) {
       animationId = null;
       let changed = false;
@@ -587,6 +626,7 @@
           reel.phase = "stopped";
           reel.result = reel.order[modulo(reel.stopTo, reel.order.length)];
           reel.lastResult = reel.result;
+          dispenseResult(reel);
           reel.element.dataset.phase = "stopped";
           reel.element.setAttribute("aria-label", `リール${reel.index + 1}の結果：${reel.result}`);
           changed = true;
@@ -594,6 +634,7 @@
         renderReel(reel);
       });
       if (changed) {
+        if (config.dispenser) persist();
         renderResults();
         updateControls();
       }
@@ -601,7 +642,7 @@
     }
 
     function start() {
-      if (isBusy()) return;
+      if (isBusy() || activeReels().length === 0) return;
       if (activeReels().some((reel) => eligibleItems(reel).length === 0)) return;
       const now = performance.now();
       const random = timeRandom(`start-${++roundCounter}`);
@@ -649,13 +690,26 @@
     [0, 1, 2].forEach((index) => { createEditor(index); createResult(index); });
     startButton.addEventListener("click", start);
     stopButton.addEventListener("click", stopNext);
-    countButtons.forEach((button) => {
-      button.addEventListener("click", () => {
+    visibilityInputs.forEach((input, index) => {
+      input.addEventListener("change", () => {
         if (isBusy()) return;
-        config.count = Number(button.dataset.count);
+        config.visible[index] = input.checked;
         persist();
         renderLayout();
       });
+    });
+    dispenserInput.checked = config.dispenser;
+    dispenserRemovalInput.value = config.dispenserRemoval;
+    dispenserInput.addEventListener("change", () => {
+      if (isBusy()) return;
+      config.dispenser = dispenserInput.checked;
+      persist();
+      updateControls();
+    });
+    dispenserRemovalInput.addEventListener("change", () => {
+      if (isBusy()) return;
+      config.dispenserRemoval = dispenserRemovalInput.value === "all" ? "all" : "one";
+      persist();
     });
     avoidRepeatInput.checked = config.avoidRepeat;
     avoidRepeatInput.addEventListener("change", () => {
@@ -699,3 +753,4 @@
   </script>
 </body>
 </html>
+
