@@ -152,6 +152,19 @@
     .delete:not(:disabled):hover { color: var(--pink); background: #33252d; }
     .empty-list { color: #818997; font-size: 11px; line-height: 1.7; padding: 12px 0; }
     .editor-feedback { color: var(--editor-accent); font-size: 10px; line-height: 1.6; min-height: 16px; margin: 8px 0 0; }
+    .presets { margin-top: 24px; border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; background: var(--panel); }
+    .preset-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 15px; }
+    .preset-field { flex: 1 1 240px; min-width: 0; }
+    .preset-field label { display: block; margin-bottom: 7px; color: #c2c6cf; font-size: 11px; }
+    .preset-field input, .preset-field select { width: 100%; min-height: 42px; border: 1px solid #3d424e; border-radius: 7px; background: #101318; color: var(--text); padding: 8px 11px; font-size: 12px; }
+    .preset-button { min-height: 42px; border: 1px solid #444752; border-radius: 7px; padding: 8px 14px; background: #22262e; color: var(--blue); font-size: 12px; }
+    .preset-button.save { color: var(--lime); }
+    .preset-button.danger { color: var(--pink); }
+    .preset-confirm { margin-top: 14px; border: 1px solid #67505b; border-radius: 8px; padding: 12px; }
+    .preset-confirm p { margin: 0 0 10px; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+    .preset-confirm .preset-button + .preset-button { margin-left: 8px; }
+    .preset-message { margin: 12px 0 0; min-height: 18px; color: var(--lime); font-size: 11px; line-height: 1.8; overflow-wrap: anywhere; }
+    .preset-message.error { color: var(--pink); }
     .footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 20px; color: #77818f; font-size: 10px; }
     details { font-size: 11px; color: #939ba9; }
     summary { cursor: pointer; color: #a7afbd; }
@@ -247,6 +260,27 @@
       </div>
     </section>
 
+    <section class="presets" aria-labelledby="presets-heading">
+      <h2 id="presets-heading">選択肢セットの保存・読み込み</h2>
+      <p class="section-description">非表示のリールも含めて、3本分の選択肢と表示状態を名前付きで保存。保存セットはディスペンサーで遊んでも減りません。</p>
+      <form id="preset-save-form" class="preset-row">
+        <div class="preset-field"><label for="preset-name">新しく保存する名前</label><input id="preset-name" type="text" maxlength="80" placeholder="例：大喜利のお題セット" autocomplete="off"></div>
+        <button id="preset-save" class="preset-button save" type="submit">新しく保存</button>
+      </form>
+      <div class="preset-row">
+        <div class="preset-field"><label for="preset-select">保存済みのセット</label><select id="preset-select"><option value="">保存したセットはありません</option></select></div>
+        <button id="preset-load" class="preset-button" type="button">読み込む</button>
+        <button id="preset-overwrite" class="preset-button" type="button">上書き保存</button>
+        <button id="preset-delete" class="preset-button danger" type="button">削除</button>
+      </div>
+      <p class="section-description" style="margin-top:10px">読み込むと、現在の3本分を保存内容に置き換えます。抽選モードと滑り設定は現在のまま。保存先はこのブラウザーです。</p>
+      <div id="preset-confirm" class="preset-confirm" hidden>
+        <p id="preset-confirm-text"></p>
+        <button id="preset-confirm-yes" class="preset-button danger" type="button">確定する</button><button id="preset-confirm-no" class="preset-button" type="button">キャンセル</button>
+      </div>
+      <p id="preset-message" class="preset-message" role="status" aria-live="polite"></p>
+    </section>
+
     <div class="editor-heading">
       <div>
         <h2>リールのことば</h2>
@@ -270,6 +304,7 @@
     "use strict";
 
     const STORAGE_KEY = "ascalaphidae-slot-maker-v1";
+    const PRESETS_KEY = "ascalaphidae-slot-maker-presets-v1";
     const ROW_HEIGHT = 80;
     const DEFAULT_ITEMS = Array.from({ length: 3 }, () => Array.from({ length: 7 }, (_, index) => String(index + 1)));
     const $ = (selector) => document.querySelector(selector);
@@ -310,6 +345,9 @@
     }
 
     const config = loadConfig();
+    const savedSets = loadSavedSets();
+    let pendingPresetAction = null;
+    let presetIdCounter = 0;
     let animationId = null;
     let actionCounter = 0;
     let roundCounter = 0;
@@ -317,9 +355,167 @@
     function persist() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+        return true;
       } catch (_) {
         $("#save-note").textContent = "自動保存できません。このタブ内では使用できます。";
+        return false;
       }
+    }
+
+    function validPresetItems(items) {
+      return Array.isArray(items) && items.length === 3 && items.every((list) =>
+        Array.isArray(list) && list.every((word) => typeof word === "string" && word.trim().length > 0));
+    }
+
+    function validVisibility(visible) {
+      return Array.isArray(visible) && visible.length === 3 && visible.every((value) => typeof value === "boolean");
+    }
+
+    function loadSavedSets() {
+      try {
+        const raw = localStorage.getItem(PRESETS_KEY);
+        if (raw === null) return { entries: [], readOnly: false, warning: "" };
+        const data = JSON.parse(raw);
+        const names = new Set();
+        const ids = new Set();
+        if (!data || data.version !== 1 || !Array.isArray(data.entries)) throw new Error("Invalid presets");
+        for (const entry of data.entries) {
+          if (!entry || typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
+              typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80 || names.has(entry.name) ||
+              !validPresetItems(entry.items) || !validVisibility(entry.visible)) throw new Error("Invalid preset");
+          names.add(entry.name);
+          ids.add(entry.id);
+        }
+        return { entries: data.entries, readOnly: false, warning: "" };
+      } catch (_) {
+        // 読めない保存データを空の一覧で上書きしない。
+        return { entries: [], readOnly: true, warning: "保存セットを読み込めませんでした。保存データを守るため、セットの書き換えを停止しています。ブラウザーの保存設定を確認して再読み込みしてください。" };
+      }
+    }
+
+    function presetMessage(message, error = false) {
+      const element = $("#preset-message");
+      element.textContent = message;
+      element.classList.toggle("error", error);
+    }
+
+    function commitSavedSets(entries) {
+      try {
+        localStorage.setItem(PRESETS_KEY, JSON.stringify({ version: 1, entries }));
+        savedSets.entries = entries;
+        return true;
+      } catch (_) {
+        presetMessage("保存できませんでした。保存容量やブラウザーの設定を確認してください。保存済みのセットは変更していません。", true);
+        return false;
+      }
+    }
+
+    function selectedPreset() {
+      return savedSets.entries.find((entry) => entry.id === $("#preset-select").value);
+    }
+
+    function currentSnapshot() {
+      return { items: config.items.map((items) => [...items]), visible: [...config.visible] };
+    }
+
+    function updatePresetControls() {
+      const busy = isBusy();
+      const selected = selectedPreset();
+      $("#preset-name").disabled = busy || savedSets.readOnly;
+      $("#preset-save").disabled = busy || savedSets.readOnly;
+      $("#preset-select").disabled = busy || savedSets.entries.length === 0;
+      $("#preset-load").disabled = busy || !selected;
+      $("#preset-overwrite").disabled = busy || !selected || savedSets.readOnly;
+      $("#preset-delete").disabled = busy || !selected || savedSets.readOnly;
+      $("#preset-confirm-yes").disabled = busy || savedSets.readOnly;
+      $("#preset-confirm-no").disabled = busy;
+    }
+
+    function renderPresetList(selectedId = $("#preset-select").value) {
+      const select = $("#preset-select");
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = savedSets.entries.length ? "保存したセットを選択" : "保存したセットはありません";
+      select.replaceChildren(placeholder);
+      savedSets.entries.forEach((entry) => {
+        const option = document.createElement("option");
+        option.value = entry.id;
+        option.textContent = `${entry.name}（${entry.items.map((items) => items.length).join(" / ")} 件）`;
+        select.appendChild(option);
+      });
+      select.value = savedSets.entries.some((entry) => entry.id === selectedId) ? selectedId : "";
+      updatePresetControls();
+    }
+
+    function cancelPresetAction() {
+      pendingPresetAction = null;
+      $("#preset-confirm").hidden = true;
+    }
+
+    function requestPresetAction(kind) {
+      if (isBusy() || savedSets.readOnly) return;
+      const entry = selectedPreset();
+      if (!entry) return;
+      pendingPresetAction = { kind, id: entry.id };
+      $("#preset-confirm-text").textContent = kind === "delete"
+        ? `保存セット「${entry.name}」を削除します。現在のリールの内容は残ります。`
+        : `保存セット「${entry.name}」を、現在の3本分の選択肢と表示状態で上書きします。`;
+      $("#preset-confirm-yes").textContent = kind === "delete" ? "削除する" : "上書きする";
+      $("#preset-confirm").hidden = false;
+      updatePresetControls();
+    }
+
+    function confirmPresetAction() {
+      if (isBusy() || savedSets.readOnly || !pendingPresetAction) return;
+      const { kind, id } = pendingPresetAction;
+      const entry = savedSets.entries.find((item) => item.id === id);
+      if (!entry) return;
+      const next = kind === "delete"
+        ? savedSets.entries.filter((item) => item.id !== id)
+        : savedSets.entries.map((item) => item.id === id ? { id, name: item.name, ...currentSnapshot() } : item);
+      if (!commitSavedSets(next)) return;
+      cancelPresetAction();
+      renderPresetList(kind === "delete" ? "" : id);
+      presetMessage(`「${entry.name}」を${kind === "delete" ? "削除" : "上書き保存"}しました。`);
+    }
+
+    function saveNewPreset(event) {
+      event.preventDefault();
+      if (isBusy() || savedSets.readOnly) return;
+      const name = $("#preset-name").value.trim();
+      if (!name || name.length > 80) { presetMessage("保存する名前を1〜80文字で入力してください。", true); return; }
+      if (savedSets.entries.some((entry) => entry.name === name)) {
+        presetMessage("同じ名前のセットがあります。別の名前にするか、保存済みのセットを選んで「上書き保存」を押してください。", true);
+        return;
+      }
+      let id;
+      do { id = `${Date.now().toString(36)}-${++presetIdCounter}`; } while (savedSets.entries.some((entry) => entry.id === id));
+      const entry = { id, name, ...currentSnapshot() };
+      if (!commitSavedSets([...savedSets.entries, entry])) return;
+      cancelPresetAction();
+      renderPresetList(id);
+      $("#preset-name").value = "";
+      presetMessage(`「${name}」を保存しました。3本分の件数：${entry.items.map((items) => items.length).join(" / ")} 件。`);
+    }
+
+    function loadSelectedPreset() {
+      if (isBusy()) return;
+      const entry = selectedPreset();
+      if (!entry) return;
+      cancelPresetAction();
+      config.items = entry.items.map((items) => [...items]);
+      config.visible = [...entry.visible];
+      reels.forEach((reel) => {
+        // 別のセットの結果を、読み込み後の抽選除外に持ち越さない。
+        reel.lastResult = null;
+        editorViews[reel.index].input.value = "";
+        editorViews[reel.index].feedback.textContent = "";
+        renderWordList(reel.index);
+        resetReel(reel.index);
+      });
+      const stored = persist();
+      renderLayout();
+      presetMessage(`「${entry.name}」を読み込みました。${stored ? "" : "現在のリールは自動保存できていません。"}`, !stored);
     }
 
     function parseEntries(text) {
@@ -482,6 +678,7 @@
       else if (missing.length) status.textContent = `リール ${missing.map((reel) => reel.index + 1).join("・")} の候補が空です。文字を登録するか、そのリールを非表示にしてください`;
       else if (exhausted.length) status.textContent = `リール ${exhausted.map((reel) => reel.index + 1).join("・")} に次の候補がありません。文字を追加するか除外モードをOFFにしてください`;
       else status.textContent = activeReels().every((reel) => reel.result !== null) ? "すべて停止しました" : "スタートできます";
+      updatePresetControls();
     }
 
     function resetReel(index) {
@@ -494,6 +691,7 @@
       reel.lastBase = null;
       reel.fontCache.clear();
       reel.element.dataset.phase = "idle";
+      reel.element.setAttribute("aria-label", `リール${index + 1}`);
       renderReel(reel, true);
       renderResults();
       updateControls();
@@ -644,6 +842,7 @@
     function start() {
       if (isBusy() || activeReels().length === 0) return;
       if (activeReels().some((reel) => eligibleItems(reel).length === 0)) return;
+      cancelPresetAction();
       const now = performance.now();
       const random = timeRandom(`start-${++roundCounter}`);
       activeReels().forEach((reel) => {
@@ -688,6 +887,14 @@
     }
 
     [0, 1, 2].forEach((index) => { createEditor(index); createResult(index); });
+    $("#preset-save-form").addEventListener("submit", saveNewPreset);
+    $("#preset-load").addEventListener("click", loadSelectedPreset);
+    $("#preset-overwrite").addEventListener("click", () => requestPresetAction("overwrite"));
+    $("#preset-delete").addEventListener("click", () => requestPresetAction("delete"));
+    $("#preset-confirm-yes").addEventListener("click", confirmPresetAction);
+    $("#preset-confirm-no").addEventListener("click", cancelPresetAction);
+    $("#preset-select").addEventListener("change", () => { cancelPresetAction(); updatePresetControls(); });
+    $("#preset-name").addEventListener("input", cancelPresetAction);
     startButton.addEventListener("click", start);
     stopButton.addEventListener("click", stopNext);
     visibilityInputs.forEach((input, index) => {
@@ -747,6 +954,8 @@
       reels.forEach((reel) => observer.observe(reel.viewport));
       if (isBusy() && animationId === null) animationId = requestAnimationFrame(tick);
     });
+    renderPresetList();
+    if (savedSets.warning) presetMessage(savedSets.warning, true);
     persist();
     renderLayout();
   })();
