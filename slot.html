@@ -57,6 +57,14 @@
     .capture-label { color: var(--muted); font-size: 11px; }
     .capture-label strong { color: #d5d8df; font-weight: 500; margin-right: 12px; }
     .capture-label code { font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: .04em; }
+    .display-launch { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
+    .display-launch button { border: 1px solid #46505d; border-radius: 8px; padding: 10px 16px; min-height: 42px; color: var(--blue); background: #1b222b; font-size: 12px; font-weight: 700; }
+    .display-status { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
+    .display-status.connected { color: var(--lime); }
+    html[data-display-session] { background: #00ff00; }
+    html[data-display-session] body { background: #00ff00; overflow: hidden; }
+    html[data-display-session] .stage { width: 100vw; height: 100dvh; min-height: 0; padding: clamp(10px, 3vw, 34px); }
+    html[data-display-session] .reel { flex-grow: 1; max-width: 480px; }
     /* 演出用エリア。背景に模様・影・文字・操作UIを重ねない。 */
     .stage {
       height: 330px;
@@ -214,6 +222,11 @@
       </div>
     </header>
 
+    <div class="display-launch">
+      <button id="open-display" type="button">配信用の表示専用画面を開く</button>
+      <p id="display-status" class="display-status" role="status">同じChromeで別ウィンドウを開き、リールの動きを連動させます。</p>
+    </div>
+
     <section class="studio" aria-label="スロットの操作">
       <div class="studio-head">
         <div class="visibility-control">
@@ -305,6 +318,10 @@
 
     const STORAGE_KEY = "ascalaphidae-slot-maker-v1";
     const PRESETS_KEY = "ascalaphidae-slot-maker-presets-v1";
+    const querySession = new URLSearchParams(window.location.search).get("slot_display") || "";
+    const displaySession = document.documentElement.dataset.displaySession || querySession;
+    const IS_DISPLAY = /^[a-f0-9]{32}$/.test(displaySession);
+    if (IS_DISPLAY) document.documentElement.dataset.displaySession = displaySession;
     const ROW_HEIGHT = 80;
     const DEFAULT_ITEMS = Array.from({ length: 3 }, () => Array.from({ length: 7 }, (_, index) => String(index + 1)));
     const $ = (selector) => document.querySelector(selector);
@@ -344,13 +361,184 @@
       }
     }
 
-    const config = loadConfig();
-    const savedSets = loadSavedSets();
+    // 表示専用側では登録内容・保存セットを読み書きしない。
+    const config = IS_DISPLAY ? { visible: [false, false, false], items: [[], [], []] } : loadConfig();
+    const savedSets = IS_DISPLAY ? { entries: [], readOnly: true, warning: "" } : loadSavedSets();
     let pendingPresetAction = null;
     let presetIdCounter = 0;
     let animationId = null;
     let actionCounter = 0;
     let roundCounter = 0;
+    let displayWindow = null;
+    let displayReceiver = null;
+    let controllerSession = "";
+    let syncSequence = 0;
+    let displayHeartbeat = null;
+
+    function applicationURL() {
+      // Streamlit Cloudの外枠ではなく、実際のアプリを開く。
+      try { return new URL(window.parent.location.href); }
+      catch (_) { return new URL(window.location.href); }
+    }
+
+    const messageOrigin = applicationURL().origin;
+    const messageTarget = messageOrigin === "null" ? "*" : messageOrigin;
+
+    function setDisplayStatus(text, connected = false) {
+      if (IS_DISPLAY) return;
+      $("#display-status").textContent = text;
+      $("#display-status").classList.toggle("connected", connected);
+    }
+
+    function syncSnapshot() {
+      const now = performance.now();
+      const wall = Date.now();
+      return {
+        version: 1, sequence: ++syncSequence, visible: [...config.visible],
+        reels: reels.map((reel) => ({
+          order: [...reel.order], position: samplePosition(reel, now), phase: reel.phase,
+          startPosition: reel.startPosition ?? reel.position, speed: reel.speed ?? 0,
+          startedWall: wall + ((reel.startedAt ?? now) - now),
+          stoppedWall: wall + ((reel.stoppedAt ?? now) - now),
+          stopFrom: reel.stopFrom ?? reel.position, stopTo: reel.stopTo ?? reel.position,
+          duration: reel.duration ?? 1, result: reel.result,
+        })),
+      };
+    }
+
+    function sendDisplayMessage(type, extra = {}) {
+      if (IS_DISPLAY || !displayReceiver || !controllerSession) return;
+      try { displayReceiver.postMessage({ app: "slot-maker-display-v1", session: controllerSession, type, ...extra }, messageTarget); }
+      catch (_) { displayReceiver = null; setDisplayStatus("表示画面との接続が切れました。もう一度開いてください。"); }
+    }
+
+    function syncDisplay() {
+      if (!IS_DISPLAY && displayReceiver) sendDisplayMessage("snapshot", { state: syncSnapshot() });
+    }
+
+    function openDisplay() {
+      try {
+        if (displayWindow && !displayWindow.closed) {
+          displayWindow.focus();
+          syncDisplay();
+          return;
+        }
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        controllerSession = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+        displayReceiver = null;
+        const url = applicationURL();
+        url.searchParams.set("slot_display", controllerSession);
+        url.hash = "";
+        displayWindow = window.open(url.href, `slot-display-${controllerSession}`, "popup=yes,width=1280,height=720");
+        if (!displayWindow) { setDisplayStatus("画面を開けませんでした。このサイトのポップアップを許可してから押してください。"); return; }
+        setDisplayStatus("表示専用画面を起動中…接続するとリールが表示されます。");
+      } catch (_) {
+        setDisplayStatus("表示専用画面を開けませんでした。ポップアップの設定を確認してください。");
+      }
+    }
+
+    function receiveDisplayReady(event) {
+      const data = event.data;
+      if (!data || data.app !== "slot-maker-display-v1" || data.type !== "ready" ||
+          data.session !== controllerSession || event.origin !== messageOrigin || !event.source || !displayWindow) return;
+      try { if (event.source.top !== displayWindow) return; } catch (_) { return; }
+      displayReceiver = event.source;
+      setDisplayStatus("表示専用画面と接続済み · この管理画面から操作できます。", true);
+      syncDisplay();
+    }
+
+    function validDisplayState(state) {
+      if (!state || state.version !== 1 || !Number.isInteger(state.sequence) || !validVisibility(state.visible) ||
+          !Array.isArray(state.reels) || state.reels.length !== 3) return false;
+      return state.reels.every((reel) => reel && Array.isArray(reel.order) && reel.order.every((word) => typeof word === "string") &&
+        ["idle", "spinning", "settling", "stopped"].includes(reel.phase) &&
+        ["position", "startPosition", "speed", "startedWall", "stoppedWall", "stopFrom", "stopTo", "duration"].every((key) => Number.isFinite(reel[key])) &&
+        reel.duration > 0 && (reel.order.length > 0 || !["spinning", "settling"].includes(reel.phase)));
+    }
+
+    function initializeDisplay() {
+      document.title = "スロットメーカー｜表示専用";
+      document.body.replaceChildren(stage);
+      let controller = null;
+      try { controller = window.top.opener; } catch (_) { /* 接続前は緑背景のまま待つ。 */ }
+      let lastSequence = -1;
+      let lastContact = 0;
+      let connected = false;
+
+      function askForState() {
+        try { if (controller && !controller.closed) controller.postMessage({ app: "slot-maker-display-v1", session: displaySession, type: "ready" }, messageTarget); }
+        catch (_) { /* 管理画面から開き直すまで最後の表示を保持する。 */ }
+      }
+
+      function drawDisplay(now) {
+        animationId = null;
+        activeReels().forEach((reel) => {
+          reel.position = samplePosition(reel, now);
+          if (reel.phase === "settling" && now >= reel.stoppedAt + reel.duration) {
+            reel.position = reel.stopTo;
+            reel.phase = "stopped";
+          }
+          reel.element.dataset.phase = reel.phase;
+          renderReel(reel);
+        });
+        if (isBusy()) animationId = requestAnimationFrame(drawDisplay);
+      }
+
+      function freezeDisplay() {
+        if (animationId !== null) cancelAnimationFrame(animationId);
+        animationId = null;
+        const now = performance.now();
+        activeReels().forEach((reel) => { reel.position = samplePosition(reel, now); reel.phase = "idle"; reel.element.dataset.phase = "idle"; renderReel(reel); });
+        connected = false;
+      }
+
+      window.addEventListener("message", (event) => {
+        const data = event.data;
+        if (event.source !== controller || event.origin !== messageOrigin || !data || data.app !== "slot-maker-display-v1" || data.session !== displaySession) return;
+        if (data.type === "pause") { freezeDisplay(); return; }
+        if (data.type === "heartbeat") { lastContact = Date.now(); if (!connected) askForState(); return; }
+        if (data.type !== "snapshot" || !validDisplayState(data.state) || data.state.sequence <= lastSequence) return;
+        lastSequence = data.state.sequence;
+        lastContact = Date.now();
+        connected = true;
+        const now = performance.now();
+        const wall = Date.now();
+        config.visible = [...data.state.visible];
+        reels.forEach((reel, index) => {
+          const model = data.state.reels[index];
+          reel.order = [...model.order];
+          for (const key of ["position", "phase", "startPosition", "speed", "stopFrom", "stopTo", "duration", "result"]) reel[key] = model[key];
+          reel.startedAt = now + model.startedWall - wall;
+          reel.stoppedAt = now + model.stoppedWall - wall;
+          reel.lastBase = null;
+          reel.fontCache.clear();
+          reel.element.setAttribute("aria-label", `リール${index + 1}`);
+        });
+        stage.dataset.count = String(activeReels().length);
+        stage.replaceChildren(...activeReels().map((reel) => reel.element));
+        if (animationId !== null) cancelAnimationFrame(animationId);
+        drawDisplay(now);
+      });
+      const observer = new ResizeObserver(() => activeReels().forEach((reel) => renderReel(reel)));
+      reels.forEach((reel) => observer.observe(reel.viewport));
+      document.fonts.ready.then(() => activeReels().forEach((reel) => { reel.fontCache.clear(); renderReel(reel, true); }));
+      function checkConnection() {
+        if (connected && (Date.now() - lastContact > 8000 || !controller || controller.closed)) freezeDisplay();
+        if (!connected) askForState();
+      }
+      let timer = setInterval(checkConnection, 1000);
+      window.addEventListener("pagehide", () => { clearInterval(timer); observer.disconnect(); if (animationId !== null) cancelAnimationFrame(animationId); });
+      window.addEventListener("pageshow", (event) => {
+        if (!event.persisted) return;
+        timer = setInterval(checkConnection, 1000);
+        reels.forEach((reel) => observer.observe(reel.viewport));
+        connected = false;
+        askForState();
+      });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) askForState(); });
+      askForState();
+    }
 
     function persist() {
       try {
@@ -695,6 +883,7 @@
       renderReel(reel, true);
       renderResults();
       updateControls();
+      syncDisplay();
     }
 
     function renderWordList(index) {
@@ -787,6 +976,7 @@
       activeReels().forEach((reel) => renderReel(reel, true));
       renderResults();
       updateControls();
+      syncDisplay();
     }
 
     function samplePosition(reel, now) {
@@ -835,6 +1025,7 @@
         if (config.dispenser) persist();
         renderResults();
         updateControls();
+        syncDisplay();
       }
       if (isBusy()) animationId = requestAnimationFrame(tick);
     }
@@ -861,6 +1052,7 @@
       });
       renderResults();
       updateControls();
+      syncDisplay();
       if (animationId !== null) cancelAnimationFrame(animationId);
       animationId = requestAnimationFrame(tick);
     }
@@ -884,9 +1076,22 @@
       renderReel(reel);
       renderResults();
       updateControls();
+      syncDisplay();
     }
 
+    if (IS_DISPLAY) { initializeDisplay(); return; }
+
     [0, 1, 2].forEach((index) => { createEditor(index); createResult(index); });
+    $("#open-display").addEventListener("click", openDisplay);
+    window.addEventListener("message", receiveDisplayReady);
+    displayHeartbeat = setInterval(() => {
+      if (displayWindow && displayWindow.closed) {
+        displayWindow = null;
+        displayReceiver = null;
+        setDisplayStatus("表示専用画面は閉じられています。ボタンから開き直せます。");
+      }
+      sendDisplayMessage("heartbeat");
+    }, 1000);
     $("#preset-save-form").addEventListener("submit", saveNewPreset);
     $("#preset-load").addEventListener("click", loadSelectedPreset);
     $("#preset-overwrite").addEventListener("click", () => requestPresetAction("overwrite"));
@@ -945,12 +1150,16 @@
       activeReels().forEach((reel) => { reel.fontCache.clear(); renderReel(reel, true); });
     });
     window.addEventListener("pagehide", () => {
+      sendDisplayMessage("pause");
+      clearInterval(displayHeartbeat);
       if (animationId !== null) cancelAnimationFrame(animationId);
       animationId = null;
       observer.disconnect();
     });
     window.addEventListener("pageshow", (event) => {
       if (!event.persisted) return;
+      displayHeartbeat = setInterval(() => sendDisplayMessage("heartbeat"), 1000);
+      syncDisplay();
       reels.forEach((reel) => observer.observe(reel.viewport));
       if (isBusy() && animationId === null) animationId = requestAnimationFrame(tick);
     });
