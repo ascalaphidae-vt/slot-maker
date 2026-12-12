@@ -91,6 +91,13 @@
     }
     .stage[data-count="1"] .reel { flex-basis: 380px; }
     .stage[data-count="2"] .reel { flex-basis: 350px; }
+    .stage[data-single="true"] .reel { flex: 0 1 100%; max-width: 1040px; }
+    .stage[data-single="true"] .cell { padding: 4px 22px; }
+    .single-controls { padding: 0 22px 16px; }
+    .single-controls .repeat-option { margin-top: 0; }
+    .single-reel-control { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 10px; }
+    .single-reel-control .small-label { margin-right: 3px; }
+    .single-help { margin: 6px 0 0 27px; color: var(--muted); font-size: 11px; line-height: 1.8; }
     .reel[data-index="1"] { --accent: #85b7ca; }
     .reel[data-index="2"] { --accent: #b4a9ce; }
     .window { height: 240px; border-radius: 9px; overflow: hidden; position: relative; background: #f5f2f1; color: #292831; }
@@ -182,6 +189,8 @@
       .brand { gap: 10px; }
       .brand-icon { width: 40px; height: 40px; }
       .studio-head { padding: 13px 15px; gap: 10px; flex-wrap: wrap; }
+      .single-controls { padding: 0 15px 14px; }
+      .stage[data-single="true"] .cell { padding: 4px 12px; }
       .capture-label strong { display: none; }
       .stage { padding: 24px 14px; gap: 10px; height: 310px; }
       .reel { padding: 10px 6px; border-radius: 12px; }
@@ -229,7 +238,7 @@
 
     <section class="studio" aria-label="スロットの操作">
       <div class="studio-head">
-        <div class="visibility-control">
+        <div id="normal-reel-control" class="visibility-control">
           <span class="small-label">表示するリール</span>
           <div class="reel-toggles" role="group" aria-label="表示するリールを個別に選択">
             <label class="reel-toggle"><input type="checkbox" data-reel="0" checked>リール 1</label>
@@ -240,7 +249,18 @@
         <span class="capture-label"><strong>演出エリア</strong><code>CHROMA / #00FF00</code></span>
       </div>
 
-      <div id="stage" class="stage" data-count="3" aria-label="緑背景の演出用エリア">
+      <div class="single-controls">
+        <label class="repeat-option" for="single-mode"><input id="single-mode" type="checkbox">シングルスロットモード（横幅を広げる）</label>
+        <p class="single-help">選んだ1本を横長・大きめの文字で表示します。OFFにすると通常モードの表示設定に戻ります。</p>
+        <div id="single-reel-control" class="single-reel-control" role="group" aria-label="シングルモードで使うリール" hidden>
+          <span class="small-label">使うリール</span>
+          <label class="reel-toggle"><input type="radio" name="single-reel" value="0">リール 1</label>
+          <label class="reel-toggle"><input type="radio" name="single-reel" value="1">リール 2</label>
+          <label class="reel-toggle"><input type="radio" name="single-reel" value="2">リール 3</label>
+        </div>
+      </div>
+
+      <div id="stage" class="stage" data-count="3" data-single="false" aria-label="緑背景の演出用エリア">
         <!-- この中にはリールだけを置く。追加のUIは必ず外側へ。 -->
       </div>
 
@@ -275,7 +295,7 @@
 
     <section class="presets" aria-labelledby="presets-heading">
       <h2 id="presets-heading">選択肢セットの保存・読み込み</h2>
-      <p class="section-description">非表示のリールも含めて、3本分の選択肢と表示状態を名前付きで保存。保存セットはディスペンサーで遊んでも減りません。</p>
+      <p class="section-description">非表示のリールも含めて、3本分の選択肢・表示状態・シングル設定を名前付きで保存。保存セットはディスペンサーで遊んでも減りません。</p>
       <form id="preset-save-form" class="preset-row">
         <div class="preset-field"><label for="preset-name">新しく保存する名前</label><input id="preset-name" type="text" maxlength="80" placeholder="例：大喜利のお題セット" autocomplete="off"></div>
         <button id="preset-save" class="preset-button save" type="submit">新しく保存</button>
@@ -333,23 +353,28 @@
     const slipInput = $("#slip");
     const avoidRepeatInput = $("#avoid-repeat");
     const visibilityInputs = [...document.querySelectorAll(".reel-toggles input")];
+    const singleModeInput = $("#single-mode");
+    const singleReelInputs = [...document.querySelectorAll('input[name="single-reel"]')];
     const dispenserInput = $("#dispenser");
     const dispenserRemovalInput = $("#dispenser-removal");
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const modulo = (value, length) => ((value % length) + length) % length;
 
     function loadConfig() {
-      const defaults = { version: 1, visible: [true, true, true], maxSlip: 6, avoidRepeat: false, dispenser: false, dispenserRemoval: "one", items: DEFAULT_ITEMS.map((items) => [...items]) };
+      const defaults = { version: 1, visible: [true, true, true], singleMode: false, singleReel: 0, maxSlip: 6, avoidRepeat: false, dispenser: false, dispenserRemoval: "one", items: DEFAULT_ITEMS.map((items) => [...items]) };
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         if (!saved || saved.version !== 1 || !Array.isArray(saved.items) || saved.items.length !== 3) return defaults;
         if (!saved.items.every((items) => Array.isArray(items) && items.every((item) => typeof item === "string"))) return defaults;
+        const visible = Array.isArray(saved.visible) && saved.visible.length === 3 && saved.visible.every((value) => typeof value === "boolean")
+          ? [...saved.visible]
+          : [0, 1, 2].map((index) => index < (Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3));
         return {
           version: 1,
           // 旧版の「先頭からN本」を、同じ表示状態の個別設定へ引き継ぐ。
-          visible: Array.isArray(saved.visible) && saved.visible.length === 3 && saved.visible.every((value) => typeof value === "boolean")
-            ? [...saved.visible]
-            : [0, 1, 2].map((index) => index < (Number.isInteger(saved.count) ? clamp(saved.count, 1, 3) : 3)),
+          visible,
+          singleMode: saved.singleMode === true,
+          singleReel: Number.isInteger(saved.singleReel) && saved.singleReel >= 0 && saved.singleReel <= 2 ? saved.singleReel : Math.max(0, visible.findIndex(Boolean)),
           maxSlip: Number.isInteger(saved.maxSlip) ? clamp(saved.maxSlip, 0, 12) : 6,
           avoidRepeat: saved.avoidRepeat === true,
           dispenser: saved.dispenser === true,
@@ -362,7 +387,7 @@
     }
 
     // 表示専用側では登録内容・保存セットを読み書きしない。
-    const config = IS_DISPLAY ? { visible: [false, false, false], items: [[], [], []] } : loadConfig();
+    const config = IS_DISPLAY ? { visible: [false, false, false], singleMode: false, singleReel: 0, items: [[], [], []] } : loadConfig();
     const savedSets = IS_DISPLAY ? { entries: [], readOnly: true, warning: "" } : loadSavedSets();
     let pendingPresetAction = null;
     let presetIdCounter = 0;
@@ -394,7 +419,7 @@
       const now = performance.now();
       const wall = Date.now();
       return {
-        version: 1, sequence: ++syncSequence, visible: [...config.visible],
+        version: 1, sequence: ++syncSequence, visible: [...config.visible], singleMode: config.singleMode, singleReel: config.singleReel,
         reels: reels.map((reel) => ({
           order: [...reel.order], position: samplePosition(reel, now), phase: reel.phase,
           startPosition: reel.startPosition ?? reel.position, speed: reel.speed ?? 0,
@@ -451,6 +476,8 @@
     function validDisplayState(state) {
       if (!state || state.version !== 1 || !Number.isInteger(state.sequence) || !validVisibility(state.visible) ||
           !Array.isArray(state.reels) || state.reels.length !== 3) return false;
+      if ((state.singleMode !== undefined && typeof state.singleMode !== "boolean") ||
+          (state.singleMode === true && (!Number.isInteger(state.singleReel) || state.singleReel < 0 || state.singleReel > 2))) return false;
       return state.reels.every((reel) => reel && Array.isArray(reel.order) && reel.order.every((word) => typeof word === "string") &&
         ["idle", "spinning", "settling", "stopped"].includes(reel.phase) &&
         ["position", "startPosition", "speed", "startedWall", "stoppedWall", "stopFrom", "stopTo", "duration"].every((key) => Number.isFinite(reel[key])) &&
@@ -505,6 +532,8 @@
         const now = performance.now();
         const wall = Date.now();
         config.visible = [...data.state.visible];
+        config.singleMode = data.state.singleMode === true;
+        config.singleReel = Number.isInteger(data.state.singleReel) && data.state.singleReel >= 0 && data.state.singleReel <= 2 ? data.state.singleReel : 0;
         reels.forEach((reel, index) => {
           const model = data.state.reels[index];
           reel.order = [...model.order];
@@ -516,6 +545,7 @@
           reel.element.setAttribute("aria-label", `リール${index + 1}`);
         });
         stage.dataset.count = String(activeReels().length);
+        stage.dataset.single = String(config.singleMode);
         stage.replaceChildren(...activeReels().map((reel) => reel.element));
         if (animationId !== null) cancelAnimationFrame(animationId);
         drawDisplay(now);
@@ -570,7 +600,9 @@
         for (const entry of data.entries) {
           if (!entry || typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
               typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80 || names.has(entry.name) ||
-              !validPresetItems(entry.items) || !validVisibility(entry.visible)) throw new Error("Invalid preset");
+              !validPresetItems(entry.items) || !validVisibility(entry.visible) ||
+              (entry.singleMode !== undefined && typeof entry.singleMode !== "boolean") ||
+              (entry.singleReel !== undefined && (!Number.isInteger(entry.singleReel) || entry.singleReel < 0 || entry.singleReel > 2))) throw new Error("Invalid preset");
           names.add(entry.name);
           ids.add(entry.id);
         }
@@ -603,7 +635,7 @@
     }
 
     function currentSnapshot() {
-      return { items: config.items.map((items) => [...items]), visible: [...config.visible] };
+      return { items: config.items.map((items) => [...items]), visible: [...config.visible], singleMode: config.singleMode, singleReel: config.singleReel };
     }
 
     function updatePresetControls() {
@@ -693,6 +725,8 @@
       cancelPresetAction();
       config.items = entry.items.map((items) => [...items]);
       config.visible = [...entry.visible];
+      config.singleMode = entry.singleMode === true;
+      config.singleReel = Number.isInteger(entry.singleReel) && entry.singleReel >= 0 && entry.singleReel <= 2 ? entry.singleReel : Math.max(0, config.visible.findIndex(Boolean));
       reels.forEach((reel) => {
         // 別のセットの結果を、読み込み後の抽選除外に持ち越さない。
         reel.lastResult = null;
@@ -767,7 +801,7 @@
     const reels = [0, 1, 2].map(createReel);
     const editorViews = [];
     const resultViews = [];
-    const activeReels = () => reels.filter((reel) => config.visible[reel.index]);
+    const activeReels = () => reels.filter((reel) => config.singleMode ? reel.index === config.singleReel : config.visible[reel.index]);
     const isBusy = () => activeReels().some((reel) => reel.phase === "spinning" || reel.phase === "settling");
 
     function eligibleItems(reel) {
@@ -791,7 +825,7 @@
         label.style.fontSize = `${size}px`;
         return label.scrollHeight <= availableHeight + .25 && label.scrollWidth <= label.clientWidth;
       };
-      let size = 38;
+      let size = config.singleMode ? 56 : 38;
       if (!fits(size)) {
         let low = .5;
         let high = size;
@@ -809,9 +843,10 @@
     function renderReel(reel, force = false) {
       if (!reel.element.isConnected || reel.viewport.clientWidth === 0) return;
       const width = reel.viewport.clientWidth;
-      if (width !== reel.lastWidth) {
+      if (width !== reel.lastWidth || reel.lastSingleMode !== config.singleMode) {
         reel.fontCache.clear();
         reel.lastWidth = width;
+        reel.lastSingleMode = config.singleMode;
         force = true;
       }
       const base = Math.floor(reel.position);
@@ -846,9 +881,17 @@
       stopButton.disabled = !next;
       $("#stop-label").textContent = next ? `ストップ · リール ${next.index + 1}` : (busy ? "停止中…" : "ストップ");
       visibilityInputs.forEach((input, index) => {
-        input.disabled = busy;
+        input.disabled = busy || config.singleMode;
         input.checked = config.visible[index];
       });
+      singleModeInput.checked = config.singleMode;
+      singleModeInput.disabled = busy;
+      singleReelInputs.forEach((input) => {
+        input.checked = Number(input.value) === config.singleReel;
+        input.disabled = busy || !config.singleMode;
+      });
+      $("#normal-reel-control").hidden = config.singleMode;
+      $("#single-reel-control").hidden = !config.singleMode;
       dispenserInput.disabled = busy;
       dispenserRemovalInput.disabled = busy || !config.dispenser;
       slipInput.disabled = busy;
@@ -968,6 +1011,7 @@
     function renderLayout() {
       const visibleReels = activeReels();
       stage.dataset.count = String(visibleReels.length);
+      stage.dataset.single = String(config.singleMode);
       editorsElement.dataset.count = String(visibleReels.length);
       resultsElement.dataset.count = String(visibleReels.length);
       stage.replaceChildren(...activeReels().map((reel) => reel.element));
@@ -1102,6 +1146,18 @@
     $("#preset-name").addEventListener("input", cancelPresetAction);
     startButton.addEventListener("click", start);
     stopButton.addEventListener("click", stopNext);
+    singleModeInput.addEventListener("change", () => {
+      if (isBusy()) return;
+      config.singleMode = singleModeInput.checked;
+      persist();
+      renderLayout();
+    });
+    singleReelInputs.forEach((input) => input.addEventListener("change", () => {
+      if (isBusy() || !config.singleMode || !input.checked) return;
+      config.singleReel = Number(input.value);
+      persist();
+      renderLayout();
+    }));
     visibilityInputs.forEach((input, index) => {
       input.addEventListener("change", () => {
         if (isBusy()) return;
@@ -1171,4 +1227,5 @@
   </script>
 </body>
 </html>
+
 
